@@ -1,31 +1,36 @@
 # VM Translator
 
-A Python implementation of [Nand2Tetris Project 7](https://www.nand2tetris.org/project07): translating stack-based VM commands into Hack assembly.
+A Python implementation of [Nand2Tetris Project 7](https://www.nand2tetris.org/project07) and [Project 8](https://www.nand2tetris.org/project08), translating stack-based VM programs into Hack assembly, including branching and function calls.
 
 ## Requirements
 
-Python 3.9 or newer. No third-party packages are required.
+Python 3.10 or newer. No third-party packages are required.
 
 ## Usage
 
 From the project directory:
 
 ```bash
-python3 main.py tests/SimpleAdd.vm
+python3 main.py tests/project7/SimpleAdd.vm
+
+# Translate all VM files in one directory into a single assembly file:
+python3 main.py tests/project8/FibonacciElement
 ```
 
-The translator creates `tests/SimpleAdd.asm`, beside the input file. Existing output is overwritten. Input paths must end in `.vm`.
+For a single `.vm` file, the translator writes an `.asm` file beside it. For a directory, it translates its immediate `.vm` files in sorted order and writes `<directory>/<directory-name>.asm`. Existing output is overwritten; subdirectories are not searched.
+
+Directory input emits bootstrap code once: it sets `SP` to 256 and calls `Sys.init`, which must be defined in the input program. Single-file input omits bootstrap, allowing the early course test scripts to initialize RAM themselves. The Python API accepts a `bootstrap` override, but the command-line interface uses these defaults.
 
 ## Supported commands
 
 - Arithmetic and logic: `add`, `sub`, `neg`, `eq`, `gt`, `lt`, `and`, `or`, `not`
 - Memory access: `push` and `pop` for `local`, `argument`, `this`, `that`, `temp`, `pointer`, and `static`
 - Literal values: `push constant`
+- Branching: `label`, `goto`, and `if-goto`
+- Functions: `function`, `call`, and `return`
 - Blank lines, whitespace, and inline `//` comments
 
-Comparisons produce `-1` for true and `0` for false. Static variables use the source filename, for example `Main.3`.
-
-This version accepts one VM file at a time. Branching, function calls, directory input, and bootstrap code are not implemented yet; they belong to Project 8.
+Comparisons produce `-1` for true and `0` for false and handle signed 16-bit values. Static variables use the source filename, for example `Main.3`. Branch labels are scoped to their function, or to their source file outside a function. Comparison and return labels remain unique across translated files.
 
 ## Design
 
@@ -33,25 +38,47 @@ This version accepts one VM file at a time. Branching, function calls, directory
 | --- | --- |
 | `parser.py` | Clean and tokenize input; identify command types and arguments |
 | `code_generator.py` | Return Hack assembly lines for each VM command |
-| `main.py` | Command-line interface, translation dispatch, and file output |
+| `main.py` | Command-line interface, directory input, bootstrap, translation dispatch, and file output |
 
 Code generation is separate from file I/O: the generator returns lists of assembly instructions, and the main program writes them.
 
 ## Testing
 
-The `tests/` directory contains the five supplied VM programs. To translate all of them:
+The Project 7 examples are in `tests/project7/`. To translate them:
 
 ```bash
-for source in tests/*.vm; do
+for source in tests/project7/*.vm; do
     python3 main.py "$source" || break
 done
 ```
 
-Test the generated assembly using the official CPU emulator and the corresponding `.tst` and `.cmp` files from the [course materials](https://www.nand2tetris.org/software). Use the CPU test scripts, not the `VME` scripts, which execute VM code directly. Project 7 scripts initialize the stack pointer and segment bases.
+Suggested order: `SimpleAdd`, `StackTest`, `BasicTest`, `PointerTest`, then `StaticTest`. Their CPU test scripts and comparison files are available in the [course materials](https://www.nand2tetris.org/software).
 
-Suggested order: `SimpleAdd`, `StackTest`, `BasicTest`, `PointerTest`, then `StaticTest`.
+Project 8 includes the official VM programs, CPU and VM test scripts, and comparison files in `tests/project8/`. Translate them in this order:
 
-Generated assembly, binary output, and test output files are ignored by Git. The repository does not currently include an automated Python test suite or the course's `.tst` and `.cmp` files.
+```bash
+# Single-file tests: no bootstrap
+python3 main.py tests/project8/BasicLoop/BasicLoop.vm
+python3 main.py tests/project8/FibonacciSeries/FibonacciSeries.vm
+python3 main.py tests/project8/SimpleFunction/SimpleFunction.vm
+
+# Directory tests: include bootstrap
+python3 main.py tests/project8/NestedCall
+python3 main.py tests/project8/FibonacciElement
+python3 main.py tests/project8/StaticsTest
+```
+
+`NestedCall` is an optional intermediate test for nested calls and restored segment pointers.
+
+To test the generated assembly in the [web CPU emulator](https://nand2tetris.github.io/web-ide/cpu/):
+
+1. Load the generated `.asm` file.
+2. Load the matching `.tst` script and make its `.cmp` file available.
+3. Run the script using the Test panel and check that comparison succeeds.
+
+Use CPU scripts such as `BasicLoop.tst`, rather than `BasicLoopVME.tst`. The `VME` scripts execute the original VM code in the VM emulator and do not test this translator's assembly.
+
+The author reports that all Project 7 and Project 8 course tests pass. There is no automated Python test suite in this repository. Generated assembly examples are currently tracked; `.hack` and `.out` files are ignored.
 
 ## Credits
 
