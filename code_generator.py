@@ -1,6 +1,11 @@
+from pathlib import Path
+
+
 class CodeGenerator:
-    def __init__(self, input_file_name: str):
-        self.file_name: str = self._set_file_name(input_file_name)
+    def __init__(self, input_file: Path):
+        self.set_file_name(input_file)
+        self.current_function: str | None = None
+        self.call_counter: int = 0
         self.comparison_counter: int = 0
 
         self.base_pointers: dict[str, str] = {
@@ -45,13 +50,12 @@ class CodeGenerator:
         ] # Poping the value from the stack to D-register.
 
 
-    def _set_file_name(self, file_name: str) -> str:
-        name = file_name.rsplit("/", 1)[-1]
+    def set_file_name(self, path: Path) -> None:
+        if path.suffix != ".vm":
+            raise ValueError(f"Expected a .vm file: {path}")
 
-        if not name.endswith(".vm"):
-            raise ValueError(f"Expected a .vm file: {file_name}")
-
-        return name[:-3]
+        self.file_name = path.stem
+        self.current_function = None
 
     def translate_arithmetic(self, command: str) -> list[str]:
         if command in self.unary_operations:
@@ -226,3 +230,151 @@ class CodeGenerator:
             return [f"@{target}", "D=M"] + self.push_d
 
         return self.pop_to_d + [f"@{target}", "M=D"]
+
+    def _scoped_label(self, label: str):
+        scope: str = self.current_function or self.file_name
+        return f"{scope}${label}"
+
+    def translate_label(self, label: str) -> list[str]:
+        scoped_label: str = self._scoped_label(label)
+        return [f"({scoped_label})"]
+
+    def translate_goto(self, label: str) -> list[str]:
+        return [
+            f"@{self._scoped_label(label)}",
+            "0;JMP"
+        ]
+
+    def translate_if(self, label: str) -> list[str]:
+        return self.pop_to_d + [
+            f"@{self._scoped_label(label)}",
+            "D;JNE",
+        ]
+
+    def translate_function(self, name: str, local_count: int) -> list[str]:
+        if not 0 <= local_count <= 32767:
+            raise ValueError(f"Invalid local variable count: {local_count}")
+
+        self.current_function = name
+        instructions = [f"({name})"]
+
+        for _ in range(local_count):
+            instructions += self.translate_push_pop("C_PUSH", "constant", 0)
+
+        return instructions
+
+    def translate_call(self, name: str, argument_count: int) -> list[str]:
+        if not 0 <= argument_count <= 32767:
+            raise ValueError(f"Invalid argument count: {argument_count}")
+
+        return_label: str = f"VM$RET${self.call_counter}"
+        self.call_counter += 1
+
+        # Save the address where the caller should resume.
+        instructions = [
+            f"@{return_label}",
+            "D=A",
+        ] + self.push_d
+
+        # Save the caller's segment pointers.
+        for pointer in ("LCL", "ARG", "THIS", "THAT"):
+            instructions += [
+                f"@{pointer}",
+                "D=M",
+            ] + self.push_d
+
+        instructions += [
+            # ARG = SP - 5 - argument_count
+            "@SP",
+            "D=M",
+            "@5",
+            "D=D-A",
+            f"@{argument_count}",
+            "D=D-A",
+            "@ARG",
+            "M=D",
+
+            # LCL = SP
+            "@SP",
+            "D=M",
+            "@LCL",
+            "M=D",
+
+            # Transfer control to the function.
+            f"@{name}",
+            "0;JMP",
+
+            # Execution resumes here after return.
+            f"({return_label})",
+        ]
+
+        return instructions
+
+    def translate_return(self) -> list[str]:
+        instructions = [
+            # R13 = FRAME = LCL
+            "@LCL",
+            "D=M",
+            "@R13",
+            "M=D",
+
+            # R14 = return address = RAM[FRAME - 5]
+            "@5",
+            "A=D-A",
+            "D=M",
+            "@R14",
+            "M=D",
+        ]
+
+        instructions += self.pop_to_d + [
+            # RAM[ARG] = popped return value
+            "@ARG",
+            "A=M",
+            "M=D",
+
+            # SP = ARG + 1
+            "@ARG",
+            "D=M+1",
+            "@SP",
+            "M=D",
+        ]
+
+        # Walk backward through the saved frame.
+        for pointer in ("THAT", "THIS", "ARG", "LCL"):
+            instructions += [
+                "@R13",
+                "M=M-1",
+                "A=M",
+                "D=M",
+                f"@{pointer}",
+                "M=D",
+            ]
+
+        instructions += [
+            # Jump to the saved return address.
+            "@R14",
+            "A=M",
+            "0;JMP",
+        ]
+
+        return instructions
+
+    def translate_bootstrap(self) -> list[str]:
+        instructions = [
+            # Initialize stack pointer
+            "@256",
+            "D=A",
+            "@SP",
+            "M=D",
+        ]
+
+        instructions += self.translate_call("Sys.init", 0)
+
+        # If Sys.init returns, we halt
+        instructions += [
+            "(VM$BOOT$HALT)",
+            "@VM$BOOT$HALT",
+            "0;JMP",
+        ]
+
+        return instructions

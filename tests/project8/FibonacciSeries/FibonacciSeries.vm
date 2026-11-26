@@ -1,0 +1,45 @@
+// This file is part of www.nand2tetris.org
+// and the book "The Elements of Computing Systems"
+// by Nisan and Schocken, MIT Press.
+// File name: FibonacciSeries/FibonacciSeries.vm
+
+// Computes and stores the first n elements of the Fibonacci series,
+// starting at RAM address addr. The values n and addr are supplied
+// in argument[0] and argument[1], which must be initialized before
+// this code is executed.
+
+    push argument 1         // Sets THAT, the base address of the
+    pop pointer 1           // that segment, to argument[1]
+    push constant 0         // Initializes the first two elements
+    pop that 0              // of the series to 0 and 1
+    push constant 1
+    pop that 1
+    push argument 0         // Sets n to the number of remaining
+    push constant 2         // elements to compute, namely n - 2
+    sub
+    pop argument 0
+
+label LOOP
+    push argument 0
+    if-goto COMPUTE_ELEMENT // If n != 0, compute the next element
+    goto END                // Otherwise, terminate
+
+label COMPUTE_ELEMENT
+    // Computes that[2] = that[0] + that[1]
+    push that 0
+    push that 1
+    add
+    pop that 2
+    // Advances THAT to the next element
+    push pointer 1
+    push constant 1
+    add
+    pop pointer 1
+    // Decrements n and repeats
+    push argument 0
+    push constant 1
+    sub
+    pop argument 0
+    goto LOOP
+
+label END

@@ -1,0 +1,74 @@
+// This file is part of www.nand2tetris.org
+// and the book "The Elements of Computing Systems"
+// by Nisan and Schocken, MIT Press.
+// File name: NestedCall/Sys.vm
+
+// Tests nested function calls and returns using three functions:
+// Sys.init, Sys.main, and Sys.add12.
+// Each function assigns distinct values to THIS and THAT,
+// allowing the test to verify that these pointers are saved
+// and restored correctly across nested function calls.
+
+// Sys.init is the entry point.
+// Sets THIS = 4000 and THAT = 5000, then calls Sys.main.
+// Stores the returned value (expected: 246) in temp 1,
+// and enters an infinite loop.
+function Sys.init 0
+    push constant 4000
+    pop pointer 0
+    push constant 5000
+    pop pointer 1
+    call Sys.main 0
+    pop temp 1
+    label LOOP
+    goto LOOP
+
+// Sys.main declares five local variables.
+// Before execution, the test script sets their RAM
+// locations to -1, to allow checking that the "function"
+// command initializes all local variables to zero.
+//
+// Sys.main sets local 1 = 200, local 2 = 40, and local 3 = 6,
+// leaving local 0 and local 4 at their initialized values (0).
+// It then calls Sys.add12 with argument 123 and stores the
+// returned value (expected: 135) in temp 0.
+//
+// Finally, Sys.main returns the sum of its five local variables
+// (expected: 246). This allows checking that the nested call preserved
+// the caller's local variables and restored its segment pointers.
+function Sys.main 5
+    push constant 4001
+    pop pointer 0
+    push constant 5001
+    pop pointer 1
+    push constant 200
+    pop local 1
+    push constant 40
+    pop local 2
+    push constant 6
+    pop local 3
+    push constant 123
+    call Sys.add12 1
+    pop temp 0
+    push local 0
+    push local 1
+    push local 2
+    push local 3
+    push local 4
+    add
+    add
+    add
+    add
+    return
+
+// Sys.add12 sets THIS = 4002 and THAT = 5002,
+// then returns argument 0 + 12 (expected: 135).
+function Sys.add12 0
+    push constant 4002
+    pop pointer 0
+    push constant 5002
+    pop pointer 1
+    push argument 0
+    push constant 12
+    add
+    return
